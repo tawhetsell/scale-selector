@@ -100,14 +100,15 @@ The phone layout (formerly item 1) is done as the full-screen view above.
    - Play a whole scale or chord (strummed on guitar).
    - Let the metronome advance the progression one chord per bar, playing each chord.
    - `playNote()` and the shared AudioContext in `src/lib/audio/synth.ts` are the building blocks.
-3. **Scale position patterns** for scale mode: CAGED, three-notes-per-string and pentatonic boxes. The STRING window is a fixed box around the root, not CAGED shapes.
+3. **Scale position patterns** for scale mode: three-notes-per-string and pentatonic boxes (CAGED is done, 2026-12-23).
 4. **Info panel** below the instrument:
    - The scale's notes and step formula (W–W–H…).
    - Clickable chord chips (e.g. "ii · F#m7") that replace the numeric DEGREE menu.
 
 ## Backlog
 
-- A string-set choice for chord shapes (today the STRING position and VOICE decide which one shape is ringed), and drop-2 voicings for tetrads.
+- A string-set choice for close chord shapes, and drop-2 voicings for tetrads.
+- With a CAGED shape far up the neck, the phone's upright view still opens at the nut; it could scroll to the position.
 - On a phone held upright, the full-screen button wraps to its own line under the top dropdowns. It could be tucked into the panel's top-right corner to save that row.
 - String names at the nut, and fret numbers.
 - Clearer toggle labels in place of "Tune/Drop" and "Half/Full", plus `title` tooltips on the footer toggles.
@@ -161,7 +162,6 @@ Found in a code review plus a browser pass. Unit tests cover the `lib/music` cha
 - A new `scales.test.ts` checks every scale's intervals and degree labels.
 
 Still open from that review:
-- STRING (formerly ROOT STR) offers only the 4th–6th strings on 7- and 8-string guitars.
 - Fret markers and piano keys can't be played from the keyboard (already in the backlog).
 - With all chords shown, a note shared by several chords takes the first chord's color, so a chord made only of shared notes has no color of its own on the board.
 - Naming choices to revisit: "Aeolian (Nat)", the Bebop Minor variant, and the repeated letters in Altered, Ultralocrian and Enigmatic.
@@ -177,3 +177,29 @@ The iOS port (scale-selector-ios) had several improvements the web app lacked. U
 - **Music signs:** the Changes menu and legend numerals show ♭ and ♯ (`formatNumeral()`); names stay ASCII as menu values and in the fixtures.
 - `npm run fixtures` output matched the iOS port's fixtures byte for byte afterwards (all seven files).
 - **Full-screen view:** fret dots above the strings as well as below, with equal space for each, and notes up to 1.8× (1.5× on 24 frets) instead of 1.4×. The normal page view is unchanged.
+
+## CAGED, 2026-12-23 (with the iOS port)
+
+The owner's original idea for STRING was a CAGED display, so STRING became a **CAGED** menu (Off, C, A, G, E, D, each labelled with its root string), placed before CHORD because it works for scales too. Unit tests cover `lib/music/caged.ts` and the display; the page and full-screen view were checked in the browser.
+- **Scale mode:** the key's position in that shape (five frets) stays bright, the rest fades, and the key's chord in that shape is ringed inside it (halo on its root, medium rings on the rest).
+- **Single chord:** the chord's own form in that shape is ringed (C, A, G, E and D shapes as players know them, with minor, diminished and seventh chords fitted to them); tones outside its position fade. VOICE drops the strings below its bass note; an inversion that leaves the shape incomplete gets the nearest close shape instead.
+- **Progression:** the chords stay in the key's position; each chord uses whichever shape's form sits there (ii-V-I in E, E shape: F#m barre at 2, B as an A shape at 2, open E).
+- **Off:** the whole neck, with the lowest close shape ringed.
+- **Full screen:** a CAGED button in the bottom-left corner steps through the choices.
+- `npm run fixtures` writes a new `caged.json` (positions, forms and whole displays) for the iOS port; the other seven files are unchanged.
+- **"None" is now "Off"** in the Chord, Changes and CAGED menus and on the full-screen CAGED button (owner's choice). Option values are unchanged.
+
+## Brought over from the iOS app on 2026-12-26
+
+The web app is the iOS app's free demo, so the owner wants it to mirror the app as far as is reasonable. This
+replaces what the older sections say about a missing portrait layout, remembered settings, more sound, the favicon
+and the credit line.
+
+- **Arpeggiator:** `lib/music/arpeggio.ts` picks the notes and the one place each is played; `lib/audio/beatClock.ts`
+  keeps one beat for it and the metronome; `hooks/usePlayback.ts` plays them and says which note is sounding. The
+  notes and places are exported as the `arpeggio.json` fixture, which the iOS tests check against.
+- **Light mode, hand (R, L, LU), saved settings, guides, Feedback, About.** The guides' text is the iOS app's: change
+  both together.
+- **Layout:** a computer always keeps the wide layout, however narrow its window (owner, 2026-12-26). Only a phone
+  held upright (`(max-width: 720px) and (pointer: coarse)`) gets the iOS app's upright layout.
+- **Not mirrored:** haptics, and following the text size set on the phone.

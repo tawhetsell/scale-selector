@@ -3,9 +3,9 @@
   align-items: center;
   height: var(--ui-toggle-height);
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--field-border);
   border-radius: var(--ui-toggle-radius);
-  background: rgba(33, 33, 33, 0.94);
+  background: var(--field);
   overflow: hidden;
 }
 
@@ -19,19 +19,19 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgb(var(--ink) / 0.6);
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
 .metronome__play:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.9);
+  background: rgb(var(--ink) / 0.08);
+  color: rgb(var(--ink) / 0.9);
 }
 
 .metronome__play--active {
-  background: rgba(255, 255, 255, 0.15);
-  color: #fff;
+  background: rgb(var(--ink) / 0.15);
+  color: var(--text);
 }
 
 .metronome__play svg {
@@ -43,7 +43,7 @@
 .metronome__divider {
   width: 1px;
   height: 60%;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgb(var(--ink) / 0.15);
   flex-shrink: 0;
 }
 
@@ -52,13 +52,14 @@
   appearance: textfield;
   -moz-appearance: textfield;
   width: 3.4em;
+  min-width: 0;
   height: 100%;
   padding: 0 2px;
   border: none;
   background: transparent;
-  color: #f5f7fa;
+  color: var(--text);
   font-size: var(--ui-font);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.02em;
   text-align: center;
 }
@@ -70,7 +71,41 @@
 
 .metronome__bpm-input:focus {
   outline: none;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--ink) / 0.06);
+}
+
+/* The arpeggiator's pattern and note length buttons */
+.metronome__step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.4em;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgb(var(--ink) / 0.75);
+  font-size: var(--ui-font);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.metronome__step--wide,
+.metronome__bpm-input {
+  flex: 1;
+}
+
+.metronome__step--last {
+  border-left: 1px solid rgb(var(--ink) / 0.12);
+}
+
+.metronome__step:hover {
+  background: rgb(var(--ink) / 0.08);
+}
+
+.metronome__step:focus-visible {
+  outline: 2px solid rgb(var(--ink) / 0.7);
+  outline-offset: -2px;
 }
 
 /* Up / down arrow buttons stacked vertically */
@@ -78,7 +113,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 1px solid rgb(var(--ink) / 0.12);
 }
 
 .metronome__arrow {
@@ -90,22 +125,22 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgb(var(--ink) / 0.45);
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
 .metronome__arrow:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.85);
+  background: rgb(var(--ink) / 0.1);
+  color: rgb(var(--ink) / 0.85);
 }
 
 .metronome__arrow:active {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgb(var(--ink) / 0.18);
 }
 
 .metronome__arrow + .metronome__arrow {
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgb(var(--ink) / 0.1);
 }
 
 .metronome__arrow svg {
@@ -117,6 +152,6 @@
 .metronome__play:focus-visible,
 .metronome__arrow:focus-visible,
 .metronome__bpm-input:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline: 2px solid rgb(var(--ink) / 0.7);
   outline-offset: -2px;
 }

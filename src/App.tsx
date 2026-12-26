@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
+import { useAppearance } from './hooks/useAppearance';
 import { useFullscreen } from './hooks/useFullscreen';
+import { useMediaQuery } from './hooks/useMediaQuery';
+import { usePlayback } from './hooks/usePlayback';
+import { useSavedState } from './hooks/useSavedState';
 import Fretboard from './components/Fretboard/Fretboard';
 import PianoKeyboard from './components/PianoKeyboard/PianoKeyboard';
 import ProgressionLegend, { type LegendChord } from './components/ProgressionLegend/ProgressionLegend';
@@ -10,8 +14,25 @@ import { SCALES, getGroupedScales } from './lib/music/scales';
 import { describeChords, formatNumeral, getScaleTriads, type ChordSize, type Inversion } from './lib/music/chords';
 import { getDegreeColor } from './lib/music/colors';
 import { getTuningPreset } from './lib/music/tunings';
+import { CAGED_SHAPES, cagedLabel, nextCaged, type CagedShape } from './lib/music/caged';
 import { getScaleProgressions } from './lib/music/progressions';
-import Metronome from './components/Metronome/Metronome';
+import {
+  ARPEGGIO_PATTERNS,
+  ARPEGGIO_RATES,
+  NOTES_PER_BEAT,
+  arpeggioOrder,
+  guitarArpeggio,
+  pianoArpeggio,
+  type ArpeggioPattern,
+  type ArpeggioRate,
+} from './lib/music/arpeggio';
+import { computeFretMap } from './lib/music/theory';
+import Metronome, { MAX_BPM, MIN_BPM } from './components/Metronome/Metronome';
+import ArpeggioControl from './components/Controls/ArpeggioControl';
+import MarginButtons, { type MarginButton } from './components/Controls/MarginButtons';
+import ToggleGroup from './components/Controls/ToggleGroup';
+import { EnterFullScreenIcon, GuitarIcon, MoonIcon, PianoIcon, SunIcon } from './components/Controls/icons';
+import Guides from './components/Guides/Guides';
 
 const SCALE_NAME_ABBREVIATIONS: Array<[RegExp, string]> = [
   [/Harmonic/gi, 'Harm.'],
@@ -55,9 +76,16 @@ function shortenScaleName(name: string): string {
 }
 
 type ViewMode = 'scale' | 'triads' | 'tetrads';
-type RootString = 6 | 5 | 4;
 type Voicing = 'root' | '1st' | '2nd' | '3rd';
 type VisualMode = 'guitar' | 'piano';
+// Right-handed, left-handed, or left-handed on a right-handed guitar turned over
+type Hand = 'R' | 'L' | 'LU';
+const NEXT_HAND: Record<Hand, Hand> = { R: 'L', L: 'LU', LU: 'R' };
+const HAND_NAMES: Record<Hand, string> = { R: 'Right-handed', L: 'Left-handed', LU: 'Left-handed, upside down' };
+
+/** For a saved setting: whether it is still one of the choices. */
+const oneOf = (choices: readonly unknown[]) => (value: unknown) => choices.includes(value);
+const isBoolean = (value: unknown) => typeof value === 'boolean';
 
 const VOICING_INVERSIONS: Record<Voicing, Inversion> = { root: 0, '1st': 1, '2nd': 2, '3rd': 3 };
 
@@ -68,22 +96,31 @@ const SCALE_GROUPS = getGroupedScales();
 const GUITAR_6_ASPECT = 204 / 924;
 
 export default function App() {
-  const [strings, setStrings] = useState(6);
-  const [scaleId, setScaleId] = useState<keyof typeof SCALES>('major');
-  const [rootName, setRootName] = useState('E');
-  const [maxFrets, setMaxFrets] = useState(12);
-  const [labelMode, setLabelMode] = useState<'degree' | 'letters'>('letters');
-  const [colorMode, setColorMode] = useState<'mono' | 'color'>('color');
-  const [viewMode, setViewMode] = useState<ViewMode>('scale');
-  const [chordRootDegree, setChordRootDegree] = useState(1);
-  const [selectedProgression, setSelectedProgression] = useState<string>('scale');
-  const [rootString, setRootString] = useState<RootString>(4);
-  const [voicing, setVoicing] = useState<Voicing>('root');
-  const [dropTuning, setDropTuning] = useState(false);
+  const [strings, setStrings] = useSavedState('strings', 6, oneOf([6, 7, 8]));
+  const [scaleId, setScaleId] = useSavedState<keyof typeof SCALES>('scale', 'major', oneOf(Object.keys(SCALES)));
+  const [rootName, setRootName] = useSavedState('key', 'E', oneOf(KEY_NAMES));
+  const [maxFrets, setMaxFrets] = useSavedState('frets', 12, oneOf([12, 24]));
+  const [labelMode, setLabelMode] = useSavedState<'degree' | 'letters'>('labels', 'letters', oneOf(['degree', 'letters']));
+  const [colorMode, setColorMode] = useSavedState<'mono' | 'color'>('color', 'color', oneOf(['mono', 'color']));
+  const [viewMode, setViewMode] = useSavedState<ViewMode>('chord', 'scale', oneOf(['scale', 'triads', 'tetrads']));
+  const [chordRootDegree, setChordRootDegree] = useSavedState('degree', 1, oneOf([1, 2, 3, 4, 5, 6, 7]));
+  // A progression the scale doesn't have is reset below
+  const [selectedProgression, setSelectedProgression] = useSavedState('changes', 'scale', (v) => typeof v === 'string');
+  const [caged, setCaged] = useSavedState<CagedShape | null>('caged', null, oneOf([null, ...CAGED_SHAPES]));
+  const [savedVoicing, setVoicing] = useSavedState<Voicing>('voice', 'root', oneOf(Object.keys(VOICING_INVERSIONS)));
+  const voicing = savedVoicing === '3rd' && viewMode !== 'tetrads' ? 'root' : savedVoicing; // triads have no 3rd inversion
+  const [dropTuning, setDropTuning] = useSavedState('dropTuning', false, isBoolean);
   // The legend's chosen chord; currentStep below keeps it in range (null when there is no legend)
   const [step, setStep] = useState(0);
-  const [visualMode, setVisualMode] = useState<VisualMode>('guitar');
-  const [fadeInactiveKeys, setFadeInactiveKeys] = useState(false);
+  const [visualMode, setVisualMode] = useSavedState<VisualMode>('instrument', 'guitar', oneOf(['guitar', 'piano']));
+  const [fadeInactiveKeys, setFadeInactiveKeys] = useSavedState('focus', false, isBoolean);
+  const [hand, setHand] = useSavedState<Hand>('hand', 'R', oneOf(['R', 'L', 'LU']));
+  const [bpm, setBpm] = useSavedState('bpm', 120, (v) => Number.isInteger(v) && Number(v) >= MIN_BPM && Number(v) <= MAX_BPM);
+  const [arpeggioPattern, setArpeggioPattern] = useSavedState<ArpeggioPattern>('arpPattern', 'up', oneOf(ARPEGGIO_PATTERNS));
+  const [arpeggioRate, setArpeggioRate] = useSavedState<ArpeggioRate>('arpRate', 'eighth', oneOf(ARPEGGIO_RATES));
+  const { isLight, toggle: toggleAppearance } = useAppearance();
+  // A phone held upright (never a computer, however narrow its window): compact controls, and an instrument at a readable size that scrolls sideways
+  const isPhone = useMediaQuery('(max-width: 720px) and (pointer: coarse)');
 
   // Ref for measuring instrument container width
   const stageRef = useRef<HTMLDivElement>(null);
@@ -126,6 +163,10 @@ export default function App() {
   const rootPc = useMemo(() => nameToPc(rootName), [rootName]);
 
   const scale = SCALES[scaleId];
+  const markers = useMemo(
+    () => computeFretMap(openStrings, maxFrets, rootPc, scale.intervals),
+    [openStrings, maxFrets, rootPc, scale]
+  );
 
   // Note names spelled for the key (F major gets Bb, not A#)
   const degreeNames = useMemo(
@@ -172,7 +213,7 @@ export default function App() {
   // A legend always has a current chord
   const currentStep = resolveStep(step, legendChords?.length ?? 0);
 
-  // CHORD keeps its setting while a scale without chords is selected; it shows None meanwhile
+  // CHORD keeps its setting while a scale without chords is selected; it shows Off meanwhile
   const shownViewMode: ViewMode = canShowTriads ? viewMode : 'scale';
   // Progressions are always drawn in color; Mono comes back when the progression is cleared
   const shownColorMode = isProgressionActive ? 'color' : colorMode;
@@ -181,14 +222,14 @@ export default function App() {
     if (chordRootDegree > scale.intervals.length) {
       setChordRootDegree(1);
     }
-  }, [scale.intervals.length, chordRootDegree]);
+  }, [scale.intervals.length, chordRootDegree, setChordRootDegree]);
 
   // Reset the progression when the new scale doesn't have it
   useEffect(() => {
     if (selectedProgression !== 'scale' && !activeProgression) {
       setSelectedProgression('scale');
     }
-  }, [selectedProgression, activeProgression]);
+  }, [selectedProgression, activeProgression, setSelectedProgression]);
 
   // When a progression is selected, default to triads view
   useEffect(() => {
@@ -197,19 +238,71 @@ export default function App() {
         setViewMode('triads');
       }
     }
-  }, [isProgressionActive, viewMode]);
+  }, [isProgressionActive, viewMode, setViewMode]);
+
+  // What the arpeggiator plays: the progression's chords in turn, the chosen chord, or the scale
+  const arpeggio = useMemo(() => {
+    const options = {
+      markers, openStrings, rootPc, intervals: scale.intervals, maxFrets,
+      chordSize, chordRootDegree, progressionNumerals, inversion, caged,
+    };
+    const chords = visualMode === 'guitar' ? guitarArpeggio(options) : pianoArpeggio(options);
+    return chords.map((notes) => arpeggioOrder(notes, arpeggioPattern));
+  }, [
+    markers, openStrings, rootPc, scale, maxFrets, chordSize, chordRootDegree, progressionNumerals, inversion, caged,
+    visualMode, arpeggioPattern,
+  ]);
+  const { isMetronomePlaying, isArpeggioPlaying, soundingNote, toggleMetronome, toggleArpeggio } = usePlayback({
+    bpm,
+    notesPerBeat: NOTES_PER_BEAT[arpeggioRate],
+    isRandom: arpeggioPattern === 'random',
+    chords: arpeggio,
+    currentStep,
+    onChord: setStep, // the legend and the instrument follow the chord being played
+  });
+
+  // The scrolling instrument opens at the nut, which is on the right for a left-handed player
+  const isReadingSize = isPhone && !isFullscreen;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollLeft = isReadingSize && visualMode === 'guitar' && hand !== 'R' ? el.scrollWidth : 0;
+  }, [isReadingSize, visualMode, hand]);
+
+  const marginButtons: MarginButton[] = [
+    {
+      label: 'Note labels', value: labelMode === 'letters' ? 'Letters' : 'Numbers',
+      content: labelMode === 'letters' ? 'ABC' : '123',
+      onClick: () => setLabelMode(labelMode === 'letters' ? 'degree' : 'letters'),
+    },
+    {
+      label: 'Color mode', value: shownColorMode === 'color' ? 'Color' : 'Monochrome',
+      content: shownColorMode === 'color' ? 'Color' : 'Mono',
+      onClick: () => setColorMode(shownColorMode === 'color' ? 'mono' : 'color'),
+      disabled: isProgressionActive,
+    },
+  ];
+  if (visualMode === 'guitar') {
+    marginButtons.push(
+      { label: 'String count', value: String(strings), caption: 'Strings', content: strings, onClick: () => setStrings(strings === 8 ? 6 : strings + 1) },
+      { label: 'Frets', value: String(maxFrets), caption: 'Frets', content: maxFrets, onClick: () => setMaxFrets(maxFrets === 12 ? 24 : 12) },
+      { label: 'CAGED shape', value: caged ? cagedLabel(caged) : 'Off', caption: 'CAGED', content: caged ?? 'Off', onClick: () => setCaged(nextCaged(caged)) }
+    );
+  }
 
   const degreeDisabled = !canShowTriads || viewMode === 'scale' || isProgressionActive;
 
   return (
     <div className="app">
       <header className="app__header" inert={isFullscreen}>
+        <Guides />
         <h1>Scale Selector</h1>
       </header>
 
       <section className="panel" inert={isFullscreen}>
-        {/* Row 1: SCALE, ROOT, STRINGS */}
-        <label className="control">
+        {/* Scale, Key, CAGED and Chord */}
+        <div className="panel__row">
+        <label className="control control--wide">
           <span className="control__label">Scale</span>
           <select
             value={scaleId}
@@ -238,9 +331,24 @@ export default function App() {
           </select>
         </label>
 
-
-        {/* Row 2: CHORDS, DEGREE */}
         <label className="control">
+          <span className="control__label">CAGED</span>
+          <select
+            aria-label="CAGED shape"
+            value={caged ?? 'none'}
+            onChange={(e) => setCaged(e.target.value === 'none' ? null : (e.target.value as CagedShape))}
+            disabled={visualMode === 'piano'}
+          >
+            <option value="none">Off</option>
+            {CAGED_SHAPES.map((shape) => (
+              <option key={shape} value={shape}>
+                {isPhone ? shape : cagedLabel(shape)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="control control--chord">
           <span className="control__label">Chord</span>
           <select
             value={shownViewMode}
@@ -251,20 +359,20 @@ export default function App() {
                 setSelectedProgression('scale');
                 setStep(0);
               }
-              if (next !== 'tetrads' && voicing === '3rd') {
-                setVoicing('root'); // triads have no 3rd inversion
-              }
             }}
             disabled={!canShowTriads}
           >
-            <option value="scale">None</option>
+            <option value="scale">Off</option>
             <option value="triads">Triads</option>
             <option value="tetrads">Tetrads</option>
           </select>
         </label>
 
+        </div>
+
+        {/* With chords: Degree, Voice and Changes */}
         {shownViewMode !== 'scale' && (
-          <>
+          <div className="panel__row">
             <label className="control">
               <span className="control__label">Degree</span>
               <select
@@ -280,7 +388,7 @@ export default function App() {
               </select>
             </label>
 
-            <label className="control">
+            <label className="control control--wide">
               <span className="control__label">Voice</span>
               <select
                 value={voicing}
@@ -293,7 +401,7 @@ export default function App() {
               </select>
             </label>
 
-            <label className="control">
+            <label className="control control--wide">
               <span className="control__label">Changes</span>
               <select
                 aria-label="Chord changes"
@@ -304,7 +412,7 @@ export default function App() {
                 }}
                 disabled={!canShowProgressions}
               >
-                <option value="scale">None</option>
+                <option value="scale">Off</option>
                 {availableProgressions.map((p) => (
                   <option key={p.name} value={p.name}>
                     {formatNumeral(p.name)}
@@ -312,39 +420,8 @@ export default function App() {
                 ))}
               </select>
             </label>
-
-            <label className="control">
-              <span className="control__label">String</span>
-              <select
-                aria-label="Root string"
-                value={rootString}
-                onChange={(e) => setRootString(Number(e.target.value) as RootString)}
-                disabled={visualMode === 'piano'}
-              >
-                <option value={4}>4th</option>
-                <option value={5}>5th</option>
-                <option value={6}>6th</option>
-              </select>
-            </label>
-          </>
+          </div>
         )}
-
-        <div className="visual-toggle panel__fullscreen">
-          <button
-            className="visual-toggle__btn"
-            ref={fullscreenButtonRef}
-            onClick={enterFullscreen}
-            aria-label="Full screen"
-            title="Full screen"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="4 9 4 4 9 4"/>
-              <polyline points="15 4 20 4 20 9"/>
-              <polyline points="20 15 20 20 15 20"/>
-              <polyline points="9 20 4 20 4 15"/>
-            </svg>
-          </button>
-        </div>
       </section>
 
       <section className="stage">
@@ -353,19 +430,10 @@ export default function App() {
             className={`stage__visualization ${isFullscreen ? 'stage__visualization--fullscreen' : ''}`}
             ref={stageRef}
           >
-            {isFullscreen && (
-              <button
-                className="fullscreen-exit"
-                onClick={exitFullscreen}
-                autoFocus
-                aria-label="Exit full screen"
-                title="Exit full screen"
-              >
-                ✕
-              </button>
-            )}
+            <div className={`stage__scroll ${isReadingSize ? 'stage__scroll--reading' : ''}`} ref={scrollRef}>
             {visualMode === 'guitar' ? (
               <Fretboard
+                markers={markers}
                 openStrings={openStrings}
                 maxFrets={maxFrets}
                 rootPc={rootPc}
@@ -378,9 +446,14 @@ export default function App() {
                 chordRootDegree={chordRootDegree}
                 progressionNumerals={progressionNumerals}
                 inversion={inversion}
-                rootString={rootString}
+                caged={caged}
                 currentStep={currentStep}
+                soundingMarker={soundingNote?.marker ?? null}
+                isLight={isLight}
+                isLeftHanded={hand !== 'R'}
+                isUpsideDown={hand === 'LU'}
                 fitToContainer={isFullscreen}
+                isReadingSize={isReadingSize}
               />
             ) : (
               <PianoKeyboard
@@ -396,8 +469,10 @@ export default function App() {
                 inversion={inversion}
                 currentStep={currentStep}
                 fadeInactiveKeys={fadeInactiveKeys}
+                soundingMidi={soundingNote?.midi ?? null}
               />
             )}
+            </div>
             {legendChords && currentStep !== null && (
               <ProgressionLegend
                 chords={legendChords}
@@ -405,190 +480,130 @@ export default function App() {
                 onStepChange={setStep}
               />
             )}
+            {isFullscreen && (
+              <MarginButtons
+                onExit={exitFullscreen}
+                isMetronomePlaying={isMetronomePlaying}
+                toggleMetronome={toggleMetronome}
+                isArpeggioPlaying={isArpeggioPlaying}
+                toggleArpeggio={toggleArpeggio}
+                buttons={marginButtons}
+              />
+            )}
           </div>
         </div>
       </section>
 
       <section className="panel panel--footer" inert={isFullscreen}>
-            <div
-              className="visual-toggle"
-              role="radiogroup"
-              aria-label="Visualization mode"
+        <ToggleGroup
+          label="Visualization mode"
+          value={visualMode}
+          onSelect={setVisualMode}
+          options={[
+            { value: 'guitar', content: <GuitarIcon />, label: 'Guitar fretboard view' },
+            { value: 'piano', content: <PianoIcon />, label: 'Piano keyboard view' },
+          ]}
+        />
+        {visualMode === 'guitar' && (
+          <ToggleGroup
+            label="String count"
+            value={strings}
+            onSelect={setStrings}
+            options={[6, 7, 8].map((n) => ({ value: n, content: n, label: `${n} strings` }))}
+          />
+        )}
+        <ToggleGroup
+          label="Color mode"
+          value={shownColorMode}
+          onSelect={setColorMode}
+          options={[
+            { value: 'color', content: 'Color', label: 'Color' },
+            { value: 'mono', content: 'Mono', label: 'Monochrome', disabled: isProgressionActive },
+          ]}
+        />
+        {visualMode === 'piano' && (
+          <ToggleGroup
+            label="Fade inactive keys"
+            value={fadeInactiveKeys}
+            onSelect={setFadeInactiveKeys}
+            options={[
+              { value: false, content: 'All', label: 'Show all keys' },
+              { value: true, content: 'Focus', label: 'Fade non-scale keys' },
+            ]}
+          />
+        )}
+        <ToggleGroup
+          label="Label mode"
+          value={labelMode}
+          onSelect={setLabelMode}
+          options={[
+            { value: 'letters', content: 'ABC', label: 'Label as letters' },
+            { value: 'degree', content: '123', label: 'Label as numbers' },
+          ]}
+        />
+        {visualMode === 'guitar' && (
+          <>
+            <ToggleGroup
+              label="Fretboard size"
+              value={maxFrets}
+              onSelect={setMaxFrets}
+              options={[
+                { value: 12, content: 'Half', label: 'Half size (12 frets)' },
+                { value: 24, content: 'Full', label: 'Full size (24 frets)' },
+              ]}
+            />
+            <ToggleGroup
+              label="Tuning"
+              value={dropTuning}
+              onSelect={setDropTuning}
+              options={[
+                { value: false, content: 'Tune', label: 'Standard tuning' },
+                { value: true, content: 'Drop', label: 'Drop tuning (drop lowest string)' },
+              ]}
+            />
+          </>
+        )}
+
+        <Metronome playing={isMetronomePlaying} onToggle={toggleMetronome} bpm={bpm} onBpm={setBpm} />
+        <ArpeggioControl
+          playing={isArpeggioPlaying}
+          onToggle={toggleArpeggio}
+          pattern={arpeggioPattern}
+          onPattern={setArpeggioPattern}
+          rate={arpeggioRate}
+          onRate={setArpeggioRate}
+        />
+
+        <div className="footer-buttons">
+          <button
+            className="footer-button"
+            onClick={toggleAppearance}
+            aria-label={`Appearance: ${isLight ? 'Light' : 'Dark'}`}
+            title={isLight ? 'Light' : 'Dark'}
+          >
+            {isLight ? <SunIcon /> : <MoonIcon />}
+          </button>
+          {visualMode === 'guitar' && (
+            <button
+              className="footer-button"
+              onClick={() => setHand(NEXT_HAND[hand])}
+              aria-label={`Hand: ${HAND_NAMES[hand]}`}
+              title={HAND_NAMES[hand]}
             >
-              <button
-                className={`visual-toggle__btn ${visualMode === 'guitar' ? 'visual-toggle__btn--active' : ''}`}
-                onClick={() => setVisualMode('guitar')}
-                aria-checked={visualMode === 'guitar'}
-                aria-label="Guitar fretboard view"
-                role="radio"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <rect x="4" y="2" width="16" height="20" rx="2"/>
-                  <line x1="4" y1="7" x2="20" y2="7"/>
-                  <line x1="8" y1="2" x2="8" y2="22"/>
-                  <line x1="12" y1="2" x2="12" y2="22"/>
-                  <line x1="16" y1="2" x2="16" y2="22"/>
-                  <circle cx="12" cy="14" r="2" fill="currentColor" stroke="none"/>
-                </svg>
-              </button>
-              <button
-                className={`visual-toggle__btn ${visualMode === 'piano' ? 'visual-toggle__btn--active' : ''}`}
-                onClick={() => setVisualMode('piano')}
-                aria-checked={visualMode === 'piano'}
-                aria-label="Piano keyboard view"
-                role="radio"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <rect x="2" y="4" width="20" height="16" rx="1"/>
-                  <line x1="6" y1="4" x2="6" y2="20"/>
-                  <line x1="10" y1="4" x2="10" y2="20"/>
-                  <line x1="14" y1="4" x2="14" y2="20"/>
-                  <line x1="18" y1="4" x2="18" y2="20"/>
-                  <rect x="4" y="4" width="3" height="9" fill="currentColor" stroke="none"/>
-                  <rect x="11" y="4" width="3" height="9" fill="currentColor" stroke="none"/>
-                </svg>
-              </button>
-            </div>
-
-            {visualMode === 'guitar' && (
-              <div className="visual-toggle visual-toggle--text" role="radiogroup" aria-label="String count">
-                {[6, 7, 8].map((n) => (
-                  <button
-                    key={n}
-                    className={`visual-toggle__btn ${strings === n ? 'visual-toggle__btn--active' : ''}`}
-                    onClick={() => setStrings(n)}
-                    style={{ minWidth: 0 }}
-                    aria-checked={strings === n}
-                    aria-label={`${n} strings`}
-                    role="radio"
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="visual-toggle visual-toggle--text" role="radiogroup" aria-label="Color mode">
-              <button
-                className={`visual-toggle__btn ${shownColorMode === 'color' ? 'visual-toggle__btn--active' : ''}`}
-                onClick={() => setColorMode('color')}
-                aria-checked={shownColorMode === 'color'}
-                aria-label="Color"
-                role="radio"
-              >
-                Color
-              </button>
-              <button
-                className={`visual-toggle__btn ${shownColorMode === 'mono' ? 'visual-toggle__btn--active' : ''}`}
-                onClick={() => setColorMode('mono')}
-                aria-checked={shownColorMode === 'mono'}
-                aria-label="Monochrome"
-                role="radio"
-                disabled={isProgressionActive}
-              >
-                Mono
-              </button>
-            </div>
-
-            {visualMode === 'piano' && (
-              <div className="visual-toggle visual-toggle--text" role="radiogroup" aria-label="Fade inactive keys">
-                <button
-                  className={`visual-toggle__btn ${!fadeInactiveKeys ? 'visual-toggle__btn--active' : ''}`}
-                  onClick={() => setFadeInactiveKeys(false)}
-                  aria-checked={!fadeInactiveKeys}
-                  aria-label="Show all keys"
-                  role="radio"
-                >
-                  All
-                </button>
-                <button
-                  className={`visual-toggle__btn ${fadeInactiveKeys ? 'visual-toggle__btn--active' : ''}`}
-                  onClick={() => setFadeInactiveKeys(true)}
-                  aria-checked={fadeInactiveKeys}
-                  aria-label="Fade non-scale keys"
-                  role="radio"
-                >
-                  Focus
-                </button>
-              </div>
-            )}
-
-            <div className="visual-toggle visual-toggle--text" role="radiogroup" aria-label="Label mode">
-              <button
-                className={`visual-toggle__btn ${labelMode === 'letters' ? 'visual-toggle__btn--active' : ''}`}
-                onClick={() => setLabelMode('letters')}
-                aria-checked={labelMode === 'letters'}
-                aria-label="Label as letters"
-                role="radio"
-              >
-                ABC
-              </button>
-              <button
-                className={`visual-toggle__btn ${labelMode === 'degree' ? 'visual-toggle__btn--active' : ''}`}
-                onClick={() => setLabelMode('degree')}
-                aria-checked={labelMode === 'degree'}
-                aria-label="Label as numbers"
-                role="radio"
-              >
-                123
-              </button>
-            </div>
-
-            {visualMode === 'guitar' && (
-              <div className="visual-toggle visual-toggle--text" role="radiogroup" aria-label="Fretboard size">
-                <button
-                  className={`visual-toggle__btn ${maxFrets === 12 ? 'visual-toggle__btn--active' : ''}`}
-                  onClick={() => setMaxFrets(12)}
-                  aria-checked={maxFrets === 12}
-                  aria-label="Half size (12 frets)"
-                  role="radio"
-                >
-                  Half
-                </button>
-                <button
-                  className={`visual-toggle__btn ${maxFrets === 24 ? 'visual-toggle__btn--active' : ''}`}
-                  onClick={() => setMaxFrets(24)}
-                  aria-checked={maxFrets === 24}
-                  aria-label="Full size (24 frets)"
-                  role="radio"
-                >
-                  Full
-                </button>
-              </div>
-            )}
-
-            {visualMode === 'guitar' && (
-              <div className="visual-toggle visual-toggle--text" role="radiogroup" aria-label="Tuning">
-                <button
-                  className={`visual-toggle__btn ${!dropTuning ? 'visual-toggle__btn--active' : ''}`}
-                  onClick={() => setDropTuning(false)}
-                  aria-checked={!dropTuning}
-                  aria-label="Standard tuning"
-                  role="radio"
-                >
-                  Tune
-                </button>
-                <button
-                  className={`visual-toggle__btn ${dropTuning ? 'visual-toggle__btn--active' : ''}`}
-                  onClick={() => setDropTuning(true)}
-                  aria-checked={dropTuning}
-                  aria-label={`Drop tuning (drop lowest string)`}
-                  role="radio"
-                >
-                  Drop
-                </button>
-              </div>
-            )}
-
-            <Metronome />
+              {hand}
+            </button>
+          )}
+          <button
+            className="footer-button"
+            ref={fullscreenButtonRef}
+            onClick={enterFullscreen}
+            aria-label="Full screen"
+            title="Full screen"
+          >
+            <EnterFullScreenIcon />
+          </button>
+        </div>
       </section>
-
-      <footer className="app__credit" inert={isFullscreen}>
-        by Travis A. Whetsell ·{' '}
-        <a href="https://github.com/tawhetsell/scale-selector" target="_blank" rel="noreferrer">
-          github.com/tawhetsell/scale-selector
-        </a>
-      </footer>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { pcToName } from '../../lib/music/notes';
 import { pcToDegree } from '../../lib/music/theory';
 import { getChordDegrees, type ChordSize, type Inversion } from '../../lib/music/chords';
 import { getChordVoicingMidi } from '../../lib/music/voicings';
-import { getScaleDegreeColors } from '../../lib/music/colors';
+import { getScaleDegreeColors, pickTextColor } from '../../lib/music/colors';
 import { SCALES, formatDegreeLabel } from '../../lib/music/scales';
 import { playNote } from '../../lib/audio/synth';
 import './PianoKeyboard.css';
@@ -25,6 +25,7 @@ type Props = {
   inversion: Inversion;
   currentStep: number | null;
   fadeInactiveKeys?: boolean;
+  soundingMidi: number | null; // the note the arpeggio is playing now, whose key fills with color
 };
 
 // Piano key layout: 25 keys from C3 (MIDI 48) to C5 (MIDI 72)
@@ -84,6 +85,7 @@ export default function PianoKeyboard({
   inversion,
   currentStep,
   fadeInactiveKeys = false,
+  soundingMidi,
 }: Props) {
   const scale = SCALES[scaleId];
   const degreeColors = getScaleDegreeColors(scaleId);
@@ -107,6 +109,14 @@ export default function PianoKeyboard({
 
   // Same rule as the fretboard's accent ring: the chord root for a single chord, otherwise the tonic
   const accentDegree = chordSize !== null && progressionNumerals === null ? chordRootDegree : 1;
+
+  // An arpeggio can reach above the top C: then the highest lit key with that note's name stands in
+  const soundingKey =
+    soundingMidi === null || soundingMidi <= 72
+      ? soundingMidi
+      : ALL_KEYS.filter(
+          (k) => k.pc === soundingMidi % 12 && (chordsByMidi ? chordsByMidi.has(k.midiNote) : pcToDegree(k.pc, rootPc, intervals) > 0)
+        ).pop()?.midiNote ?? null;
 
   // Render a single key
   const renderKey = (key: KeyInfo) => {
@@ -142,26 +152,36 @@ export default function PianoKeyboard({
 
     // Step mode dims keys outside the current chord; faded keys use CSS opacity
     const stepOpacity = currentStep !== null && chordIndices && !chordIndices.includes(currentStep) ? 0.2 : 1;
-    const opacity = shouldFade ? undefined : (isInSet ? stepOpacity : 1);
+    const isSounding = key.midiNote === soundingKey;
+    const opacity = isSounding ? 1 : shouldFade ? undefined : (isInSet ? stepOpacity : 1);
 
     const keyClass = key.isBlack ? 'piano-key piano-key--black' : 'piano-key piano-key--white';
     const activeClass = isInSet ? 'piano-key--active' : '';
     const rootClass = isRoot ? 'piano-key--root' : '';
+    const soundingClass = isSounding ? 'piano-key--sounding' : '';
     const fadedClass = shouldFade ? 'piano-key--faded' : '';
 
     return (
       <div
         key={key.midiNote}
-        className={`${keyClass} ${activeClass} ${rootClass} ${fadedClass}`}
+        className={`${keyClass} ${activeClass} ${rootClass} ${fadedClass} ${soundingClass}`}
         style={{
           '--key-color': color ?? undefined,
+          '--key-text': isSounding && color ? pickTextColor(color) : undefined,
           opacity,
         } as React.CSSProperties}
         data-note={key.noteName}
         data-octave={key.octave}
         onClick={() => playNote(key.midiNote)}
       >
-        {label && <span className="piano-key__label">{label}</span>}
+        {label && (
+          // Two spellings such as "♯4/♭5" are too wide for a key, so they go on two lines
+          <span className={`piano-key__label ${label.includes('/') ? 'piano-key__label--two' : ''}`}>
+            {label.split('/').map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </span>
+        )}
       </div>
     );
   };

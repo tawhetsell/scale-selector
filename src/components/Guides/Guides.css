@@ -1,0 +1,247 @@
+.guides {
+  position: relative;
+  display: flex;
+}
+
+.guides__menu-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: rgb(var(--ink) / 0.7);
+  cursor: pointer;
+}
+
+.guides__menu-button:hover {
+  background: rgb(var(--ink) / 0.08);
+}
+
+.guides__list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  width: 220px;
+  padding: 6px;
+  border: 1px solid var(--field-border);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.4);
+}
+
+.guides__heading {
+  padding: 6px 12px 4px;
+  font-size: 13px;
+  color: rgb(var(--ink) / 0.62);
+}
+
+.guides__list button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.guides__list button:hover {
+  background: rgb(var(--ink) / 0.08);
+}
+
+.guides__list hr {
+  margin: 6px 12px;
+  border: none;
+  border-top: 1px solid rgb(var(--ink) / 0.15);
+}
+
+.guide {
+  width: min(720px, 100% - 48px);
+  max-width: none;
+  height: min(860px, 100dvh - 64px);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--field-border);
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.guide::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.guide__page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.guide header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 16px 8px 28px;
+}
+
+.guide h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.guide__close {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: var(--field);
+  color: rgb(var(--ink) / 0.7);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.guide__text {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 28px 36px;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.guide__text p {
+  margin: 0 0 14px;
+}
+
+.guide__text h3 {
+  margin: 26px 0 10px;
+  font-size: 17px;
+}
+
+.guide__text a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.guide-list {
+  margin: 0 0 14px;
+}
+
+.guide-list > div {
+  margin-bottom: 10px;
+}
+
+.guide-list dt {
+  font-weight: 700;
+  white-space: pre-wrap;
+}
+
+.guide-list dd {
+  margin: 0;
+  color: rgb(var(--ink) / 0.75);
+}
+
+.guide-box {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--field);
+}
+
+.guide-table {
+  display: block;
+}
+
+.guide-table tbody {
+  display: grid;
+  gap: 6px;
+}
+
+.guide-table tr {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+}
+
+.guide-table th {
+  padding: 0;
+  font-weight: 400;
+  text-align: left;
+  color: rgb(var(--ink) / 0.7);
+}
+
+.guide-table td {
+  padding: 0;
+}
+
+.guide-table th,
+.guide-table td {
+  white-space: pre-wrap;
+}
+
+.guide-chord {
+  text-align: center;
+}
+
+.guide-chord__frets {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  max-width: 260px;
+  margin: 0 auto;
+  font-size: 22px;
+}
+
+.guide-chord__name {
+  font-size: 14px;
+  color: rgb(var(--ink) / 0.62);
+}
+
+.guide__text .guide-button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 16px;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.guides button:focus-visible,
+.guide-button:focus-visible {
+  outline: 2px solid rgb(var(--ink) / 0.6);
+  outline-offset: 1px;
+}
+
+@media (max-width: 720px) and (pointer: coarse) {
+  .guide {
+    width: 100%;
+    height: calc(100dvh - 24px);
+    margin: auto 0 0;
+    border: none;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .guide header {
+    padding-left: 20px;
+  }
+
+  .guide__text {
+    padding-inline: 20px;
+  }
+}

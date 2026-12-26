@@ -19,6 +19,9 @@ import { SCALES, formatDegreeLabel, getGroupedScales, parseDegreeLabel } from '.
 import { computeFretMap, pcToDegree, type Marker } from '../src/lib/music/theory';
 import { getTuningPreset } from '../src/lib/music/tunings';
 import { findChordShapes, findLowestMarker, getChordVoicingMidi, getPositionWindow } from '../src/lib/music/voicings';
+import { CAGED_SHAPES, cagedBox, cagedForm, cagedPositions } from '../src/lib/music/caged';
+import { getFretboardDisplay, type FretRing } from '../src/lib/music/fretboardDisplay';
+import { guitarArpeggio } from '../src/lib/music/arpeggio';
 
 const outDir = resolve(process.argv[2] ?? 'fixtures');
 mkdirSync(outDir, { recursive: true });
@@ -247,3 +250,133 @@ write('voicings', {
   pianoScaleIds: sevenNoteScales.map((s) => s.id),
   pianoVoicings,
 });
+
+// --- caged.json: CAGED positions, chord forms and what the fretboard draws with each shape ---
+// The iOS app offers 6-8 strings and 12 or 24 frets, so only those setups
+const CAGED_SETUPS = SETUPS.filter((s) => s.strings <= 8);
+const RING_CODES: Record<FretRing, number> = { plain: 0, accent: 1, bass: 2, shape: 3, anchor: 4 };
+const cagedPositionRows: number[][] = [];
+for (let rootPc = 0; rootPc < 12; rootPc++) {
+  CAGED_SETUPS.forEach((setup) => {
+    const openMidi = getTuningPreset(setup.strings, setup.drop);
+    CAGED_SHAPES.forEach((shape, shapeIndex) => {
+      const positions = cagedPositions(shape, rootPc, openMidi, setup.maxFrets);
+      const boxes = openMidi.flatMap((_, s) => {
+        const box = cagedBox(positions[0], s);
+        return [box.minFret, box.maxFret];
+      });
+      cagedPositionRows.push([rootPc, setup.strings, setup.drop ? 1 : 0, setup.maxFrets, shapeIndex, positions.length, ...positions.map((p) => p.rootFret), ...boxes]);
+    });
+  });
+}
+const cagedFormRows: number[][] = [];
+sevenNoteScales.forEach((s, i) => {
+  const setup = CAGED_SETUPS[i % CAGED_SETUPS.length];
+  const rootPc = (i * 5) % 12;
+  const openMidi = getTuningPreset(setup.strings, setup.drop);
+  const markers = computeFretMap(openMidi, setup.maxFrets, rootPc, s.intervals);
+  for (const size of SIZES) {
+    for (let rootDegree = 1; rootDegree <= 7; rootDegree++) {
+      const pc = markers.find((m) => m.degree === rootDegree)!.pc;
+      for (let inversion = 0; inversion < size; inversion++) {
+        const degrees = getChordDegrees(7, rootDegree, size, inversion as Inversion);
+        CAGED_SHAPES.forEach((shape, shapeIndex) => {
+          const position = cagedPositions(shape, pc, openMidi, setup.maxFrets)[0];
+          const form = cagedForm(position, markers, degrees);
+          cagedFormRows.push([i, rootPc, setup.strings, setup.drop ? 1 : 0, setup.maxFrets, size, rootDegree, inversion, shapeIndex,
+            form ? form.length : -1, ...(form ?? []).flatMap((m) => [m.stringIndex, m.fret])]);
+        });
+      }
+    }
+  }
+});
+// Whole displays for a few scales: scale mode, every chord, and each progression's chords, with every CAGED choice
+const cagedDisplays: unknown[] = [];
+['major', 'harmonicMinor', 'dorian', 'pentatonicMinor'].forEach((scaleId, i) => {
+  const s = SCALES[scaleId];
+  // One setup and key each, the major scale on two (one of them drop tuning)
+  for (let k = 0; k < (scaleId === 'major' ? 2 : 1); k++) {
+    const setup = CAGED_SETUPS[(i * 2 + k * 2) % CAGED_SETUPS.length];
+    const rootPc = (i * 7 + k * 5) % 12;
+    const openMidi = getTuningPreset(setup.strings, setup.drop);
+    const markers = computeFretMap(openMidi, setup.maxFrets, rootPc, s.intervals);
+    type Case = { chordSize: ChordSize | null; rootDegree: number; inversion: number; progression: string | null; step: number | null };
+    const cases: Case[] = [{ chordSize: null, rootDegree: 1, inversion: 0, progression: null, step: null }];
+    if (s.intervals.length === 7) {
+      for (const size of SIZES) {
+        for (let rootDegree = 1; rootDegree <= 7; rootDegree++) {
+          for (let inversion = 0; inversion < size; inversion += size === 3 ? 1 : 3) {
+            cases.push({ chordSize: size, rootDegree, inversion, progression: null, step: null });
+          }
+        }
+      }
+      for (const p of getScaleProgressions(scaleId).slice(0, 2)) {
+        for (let step = 0; step < p.numerals.length; step++) {
+          cases.push({ chordSize: 3, rootDegree: 1, inversion: k, progression: p.name, step });
+        }
+      }
+    }
+    for (const c of cases) {
+      const numerals = c.progression ? getScaleProgressions(scaleId).find((p) => p.name === c.progression)!.numerals : null;
+      for (const caged of [null, ...CAGED_SHAPES]) {
+        const display = getFretboardDisplay({
+          markers, openStrings: openMidi, rootPc, scaleLength: s.intervals.length, maxFrets: setup.maxFrets,
+          chordSize: c.chordSize, chordRootDegree: c.rootDegree, progressionNumerals: numerals,
+          inversion: c.inversion as Inversion, caged, currentStep: c.step,
+        });
+        cagedDisplays.push({
+          scaleId, rootPc, ...setup, chordSize: c.chordSize ?? 0, rootDegree: c.rootDegree, inversion: c.inversion,
+          progression: c.progression, step: c.step ?? -1, caged: caged ? CAGED_SHAPES.indexOf(caged) : -1,
+          // [stringIndex, fret, ring code, faded] per note, in drawing order
+          notes: display.notes.map((n) => [n.marker.stringIndex, n.marker.fret, RING_CODES[n.ring], n.faded ? 1 : 0]),
+        });
+      }
+    }
+  }
+});
+write('caged', {
+  shapes: CAGED_SHAPES,
+  ringCodes: RING_CODES,
+  // [rootPc, strings, drop, maxFrets, shape index, n, ...n root frets, ...per string minFret, maxFret of the first position]
+  positions: cagedPositionRows,
+  // [scale index (in formScaleIds order), rootPc, strings, drop, maxFrets, size, rootDegree, inversion, shape index,
+  //  note count (-1: none), ...stringIndex, fret per note, bass first]
+  formScaleIds: sevenNoteScales.map((s) => s.id),
+  forms: cagedFormRows,
+  displays: cagedDisplays,
+});
+
+// --- arpeggio.json: the arpeggiator's notes on the guitar, and the one place each is played ---
+const arpeggios: unknown[] = [];
+scales.forEach((s, i) => {
+  const setup = SETUPS[i % 7]; // the app offers 6, 7 and 8 strings
+  const openStrings = getTuningPreset(setup.strings, setup.drop);
+  for (const key of ['C', 'E', 'Ab']) {
+    const rootPc = nameToPc(key);
+    const markers = computeFretMap(openStrings, setup.maxFrets, rootPc, s.intervals);
+    const progression = getScaleProgressions(s.id)[0] ?? null;
+    const cases: { chordSize: ChordSize | null; rootDegree: number; inversion: Inversion; progression: string | null; numerals: number[] | null }[] = [
+      { chordSize: null, rootDegree: 1, inversion: 0, progression: null, numerals: null },
+    ];
+    if (s.intervals.length === 7) {
+      cases.push({ chordSize: 3, rootDegree: 4, inversion: 1, progression: null, numerals: null });
+      cases.push({ chordSize: 4, rootDegree: 2, inversion: 0, progression: null, numerals: null });
+      if (progression) cases.push({ chordSize: 4, rootDegree: 1, inversion: 0, progression: progression.name, numerals: progression.numerals });
+    }
+    for (const c of cases) {
+      for (const caged of [null, ...CAGED_SHAPES]) {
+        const chords = guitarArpeggio({
+          markers, openStrings, rootPc, intervals: s.intervals, maxFrets: setup.maxFrets, chordSize: c.chordSize,
+          chordRootDegree: c.rootDegree, progressionNumerals: c.numerals, inversion: c.inversion, caged,
+        });
+        arpeggios.push({
+          scaleId: s.id, key, ...setup, chordSize: c.chordSize ?? 0, rootDegree: c.rootDegree, inversion: c.inversion,
+          progression: c.progression, caged,
+          // [midi, stringIndex, fret] per note, one list per chord
+          chords: chords.map((notes) => notes.map((n) => [n.midi, n.marker!.stringIndex, n.marker!.fret])),
+        });
+      }
+    }
+  }
+});
+write('arpeggio', arpeggios);

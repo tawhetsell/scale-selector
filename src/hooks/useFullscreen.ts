@@ -26,6 +26,15 @@ export function useFullscreen(ref: RefObject<HTMLElement | null>) {
 
   const exit = useCallback(() => setIsFullscreen(false), []);
 
+  // Turning a phone sideways shows the instrument full screen, and turning it back closes it
+  useEffect(() => {
+    const sideways = window.matchMedia('(orientation: landscape) and (max-height: 500px) and (pointer: coarse)');
+    const onChange = () => setIsFullscreen(sideways.matches);
+    if (sideways.matches) onChange();
+    sideways.addEventListener('change', onChange);
+    return () => sideways.removeEventListener('change', onChange);
+  }, []);
+
   useEffect(() => {
     if (!isFullscreen) return;
 

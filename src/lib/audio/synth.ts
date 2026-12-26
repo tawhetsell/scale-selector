@@ -23,8 +23,11 @@ const PARTIALS = [
   { ratio: 4, level: 0.1, decay: 0.45 },
 ];
 
-/** Plays a MIDI note as a simple tone: four sine partials with a quick attack and a fade-out. */
-export function playNote(midi: number): void {
+/**
+ * Plays a MIDI note as a simple tone: four sine partials with a quick attack and a fade-out.
+ * `at` is when, on the AudioContext's clock; now if left out.
+ */
+export function playNote(midi: number, at?: number): void {
   const ctx = getAudioContext();
   if (!noteOutput) {
     // Overlapping notes go through a compressor so they don't clip
@@ -35,7 +38,7 @@ export function playNote(midi: number): void {
   }
 
   const frequency = midiToFrequency(midi);
-  const now = ctx.currentTime;
+  const now = at ?? ctx.currentTime;
   for (const { ratio, level, decay } of PARTIALS) {
     const osc = ctx.createOscillator();
     osc.frequency.value = frequency * ratio;
@@ -47,4 +50,17 @@ export function playNote(midi: number): void {
     osc.start(now);
     osc.stop(now + decay);
   }
+}
+
+/** The metronome's click, a short 1 kHz beep, at a time on the AudioContext's clock. */
+export function playClick(time: number): void {
+  const ctx = getAudioContext();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.frequency.value = 1000;
+  gain.gain.setValueAtTime(0.6, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(time);
+  osc.stop(time + 0.06);
 }

@@ -51,12 +51,12 @@ type Marker = {
 
 Fretboard calls `getFretboardDisplay()` (lib/music/fretboardDisplay.ts). It returns the notes to draw, each with its ring (`plain`, `accent`, `bass`, `shape` or `anchor`), and which progression chords contain each degree. Rings are described in ui-modes.md.
 
-- **Scale mode:** all markers; degree 1 gets the medium ring.
-- **Single chord:** every marker of the chord across the whole neck. The shape picked by `findChordShape()` (below) is ringed.
+- **Scale mode:** all markers; degree 1 gets the medium ring. With a CAGED shape, markers outside the key's position in that shape are faded, and the key's chord in that shape (`cagedForm()` of the tonic triad) is shown in it: the halo on its root, the medium ring on its other notes.
+- **Single chord:** every marker of the chord across the whole neck. With a CAGED shape, the chord's own form in that shape is ringed and the tones outside its position are faded; with Off, the lowest close shape (lowest bass, nearest the nut on a unison).
 - **Progression:**
-  - Shows the tones of every chord inside the position window.
-  - The current chord's shape (`findChordShape()`) is ringed. If it reaches outside the window, those notes are drawn too.
-  - With no current chord (no legend), each chord's bass ring goes on `findLowestMarker()` among the window's markers instead.
+  - With a CAGED shape, shows the tones of every chord inside the key's position in that shape; with Off, on the whole neck.
+  - The current chord's form is ringed: of all five shapes and every place on the neck, the one with the fewest frets outside the key's position, then the chosen shape itself, then the lowest bass. So the hand stays in one area while the chords change (ii-V-I in E, E shape: F#m as the E-shape barre at fret 2, B as the A shape at fret 2, E open). Notes of it outside the position are drawn too. With Off, the lowest close shape.
+  - With no current chord (no legend), each chord's bass ring goes on `findLowestMarker()` among the shown markers instead.
 
 ## Chord Shape Finding (voicings.ts)
 
@@ -70,33 +70,38 @@ A depth-first search keeps the smallest-span shape for each bass marker, so ther
 
 **Inversion → bass degree**: `getChordDegrees(..., inversion)[0]`. Root = root, 1st = 3rd, 2nd = 5th, 3rd = 7th (tetrads only).
 
-## Picking the Shape to Play (fretboardDisplay.ts)
+## CAGED (caged.ts)
 
-`findChordShape(markers, chordDegrees, window)` picks one shape for a chord (`chordDegrees[0]` is VOICE's bass degree), in both chord modes. It's built on `findChordShapes()`, which it doesn't change:
-1. **Inside the position:** among the shapes found using only the window's markers, the one with the lowest-pitched bass; on a unison, the lower string.
+The CAGED menu picks one of five shapes, named after the open chords C, A, G, E and D. Going up the neck they join up in that order. Everything is defined in standard tuning on the top six strings, relative to the root's fret `r` on the shape's root string, and moved onto the real strings by pitch: a dropped string's frets are two higher, and strings below the 6th follow the 6th.
+
+| Shape | Root string | Major form, strings 6→1 | Scale position (every string) |
+|---|---|---|---|
+| C | 5th | r-3, r, r-1, r-3, r-2, r-3 | r-3 … r+1 |
+| A | 5th | r, r, r+2, r+2, r+2, r | r-1 … r+3 |
+| G | 6th | r, r-1, r-3, r-3, r-3, r | r-4 … r |
+| E | 6th | r, r+2, r+2, r+1, r, r | r-1 … r+3 |
+| D | 4th | r+2, r, r, r+2, r+3, r+2 | r-1 … r+3 |
+
+- **Where it goes** (`cagedPositions()`): every `r` for the root's pitch class whose whole form lies between the nut and the last fret, lowest first; with none, the one with the fewest frets off the neck (F in the G shape on 12 frets: fret 13). The display uses the first.
+- **The position** (`cagedBox()`): five frets on each string, so every pitch in it is reachable. A box that would reach past the nut starts at the nut instead (E in the E shape: frets 0–4).
+- **The chord's form** (`cagedForm()`): on each of the top six strings, the chord tone nearest the form's usual fret, within two frets (that's how minor, diminished and other qualities fit the major table). A tetrad's missing seventh takes the place of a doubled note where that moves least, never the lowest note of the bass degree. Then the strings below the first note of VOICE's bass degree are dropped, which is how the shape is played in that inversion (C shape, 1st inversion: 0 3 2 0 1 0). If what's left isn't the whole chord (E/G# in the A shape), there's no form, and the close shape (`findChordShapes()`) nearest the position is ringed instead.
+- Examples in C major: C shape x 3 2 0 1 0, A shape x 3 5 5 5 3, G shape 8 7 5 5 5 8, E shape 8 10 10 9 8 8, D shape x x 10 12 13 12; Cmaj7 C shape x 3 2 0 0 0; G7 G shape 3 2 0 0 0 1.
+
+## Picking a Close Shape (fretboardDisplay.ts)
+
+`findChordShape(markers, chordDegrees, window)` (CAGED Off and the fallbacks above use it or the same ordering) picks one close shape for a chord (`chordDegrees[0]` is VOICE's bass degree). It's built on `findChordShapes()`, which it doesn't change:
+1. **Inside the window:** among the shapes found using only the window's markers, the one with the lowest-pitched bass; on a unison, the lower string.
 2. **Nearest outside:** if none fits, among the shapes on the whole neck, the fewest total frets outside the window (summed over its notes), then the lowest bass, then the lower string.
 3. **No shape anywhere** (only G Enigmatic tetrads in Drop tuning, degree 2 in 1st inversion and degree 7 in 2nd): just the lowest bass note in the window, or else anywhere.
 
-The shape comes back bass first; that note gets the halo. Examples in E major on a 6-string, STRING = 4th (window frets 0–5), as (string index, fret), index 0 = low E:
-- I root position: E (2, 2), G# (3, 1), B (4, 0).
-- IV root position: A (0, 5), C# (1, 4), E (2, 2).
-- V 1st inversion has no shape in 0–5; the nearest is D# (1, 6), F# (2, 4), B (3, 4).
-
-## Position Window (chord modes)
-
-When chords are shown:
-1. **Convert STRING to an index.** `rootStringIndex = strings - rootString` converts the string number (4, 5 or 6, counted from the high string) into an array index. On a 6-string, STRING 5th gives index 1, the A string.
-2. **Find the window.** `getPositionWindow(markers, rootStringIndex, maxFrets)` finds degree 1 on that string, preferring the first one at frets 1–12 whose window fits on the neck. The window runs from two frets below the root to three above (six frets, clamped at the nut). On a 12-fret neck, E on the low E string therefore uses the open position (0–5) rather than fret 12. If no root fits (D on the low E string, fret 10), the window slides down to end at the last fret (7–12).
-3. **Use it.** In a progression, show the chord tones of every chord in the progression inside the window. In both chord modes, pick the shape to ring from it (above).
-
-This is a fixed box around the root, not true CAGED shapes.
+The display itself calls it without a window, behind its own `lowestShape()` ordering (lowest bass, then nearest the nut). `getPositionWindow()` (voicings.ts) is no longer used by the display since CAGED replaced STRING (2026-12-23), but stays for the fixtures and tests.
 
 ## Bass Notes and Anchor (progression with no current chord)
 
 The legend always has a current chord, so this only applies to a progression without a legend (fewer than 2 chords; no current list has one):
 - `findLowestMarker(markers, degree)` returns the marker with the lowest `midi`; on a unison, the lower string wins.
-- Each chord's bass degree, after inversion, gets one thick ring on its lowest instance in the window.
-- The key-root anchor (degree 1 on the STRING string, inside the window) gets a thick ring and a halo.
+- Each chord's bass degree, after inversion, gets one thick ring on its lowest instance among the shown markers.
+- The root the CAGED position is built on (degree 1 on the shape's root string, inside the position) gets a thick ring and a halo.
 
 ## Rendering (SVG)
 
@@ -123,6 +128,8 @@ const stringY = (sIdx) => padding + (strings - 1 - sIdx) * stringGap;
 - `src/lib/music/theory.ts` — computeFretMap(), scaleSet(), pcToDegree()
 - `src/lib/music/voicings.ts` — findChordShapes(), getPositionWindow(), findLowestMarker(), getChordVoicingMidi()
 - `src/lib/music/voicings.test.ts` — shape, window, bass and voicing tests
+- `src/lib/music/caged.ts` — CAGED shapes, positions and chord forms
+- `src/lib/music/caged.test.ts` — CAGED form and position tests
 - `src/lib/music/fretboardDisplay.ts` — `findChordShape()` and `getFretboardDisplay()`: drawn notes and rings
 - `src/lib/music/fretboardDisplay.test.ts` — shape rule and ring tests (E major cases shared with the iOS port)
 - `src/components/Fretboard/Fretboard.tsx` — marker selection, rings, SVG rendering
