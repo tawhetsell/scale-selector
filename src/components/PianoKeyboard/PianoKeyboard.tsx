@@ -140,6 +140,12 @@ export default function PianoKeyboard({
         color = colorForDegree(degree);
       }
     }
+    // The key the arpeggio sounds takes the color of the chord being played, or its note's. (The
+    // arpeggio's top note isn't always a key of the chord's voicing.)
+    const isSounding = key.midiNote === soundingKey;
+    if (isSounding && colorMode === 'color') {
+      color = colorForDegree(isMultiChordProgression && progressionNumerals ? progressionNumerals[currentStep ?? 0] : degree);
+    }
 
     const label = !isInSet
       ? null
@@ -152,7 +158,6 @@ export default function PianoKeyboard({
 
     // Step mode dims keys outside the current chord; faded keys use CSS opacity
     const stepOpacity = currentStep !== null && chordIndices && !chordIndices.includes(currentStep) ? 0.2 : 1;
-    const isSounding = key.midiNote === soundingKey;
     const opacity = isSounding ? 1 : shouldFade ? undefined : (isInSet ? stepOpacity : 1);
 
     const keyClass = key.isBlack ? 'piano-key piano-key--black' : 'piano-key piano-key--white';

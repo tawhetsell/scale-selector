@@ -374,8 +374,8 @@
 }
 
 /* The note the arpeggio is playing: the key fills with its color */
-.piano-key.piano-key--active.piano-key--sounding {
-  background: var(--key-color);
+.piano-keys .piano-key.piano-key--sounding.piano-key--sounding {
+  background: var(--key-color, #999);
 }
 
 .piano-key.piano-key--active.piano-key--sounding .piano-key__label {
