@@ -294,20 +294,13 @@ export function FeedbackPage() {
 export function AboutPage() {
   return (
     <>
-      <p>Scale Selector is made by Travis A. Whetsell.</p>
+      <p>Hi, I’m Travis. Playing guitar, making music and building apps are all hobbies of mine.</p>
       <p>
-        I’m an independent developer. My main job is as a professor of public policy, but I’m also a longtime guitarist and
-        musician. I run a music project called Entropic Structure.
+        I made Scale Selector because I wanted a simple way to see scales and chords across the whole neck. I hope it helps
+        you play.
       </p>
-      <h3>No ads, public code</h3>
-      <p>
-        Scale Selector has no ads and no subscription, and it collects nothing about you. The code for this web version is
-        public on GitHub, where anyone can read it.
-      </p>
-      <h3>Links</h3>
+      <p>No ads, no subscription, no data collected.</p>
       <WebLink address="github.com/tawhetsell/scale-selector" />
-      <WebLink address="soundcloud.com/entropic_structure" />
-      <h3>Credits</h3>
       <p>Developed with the help of Claude Code, by Anthropic.</p>
     </>
   );
