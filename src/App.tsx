@@ -288,6 +288,11 @@ export default function App() {
       { label: 'Frets', value: String(maxFrets), caption: 'Frets', content: maxFrets, onClick: () => setMaxFrets(maxFrets === 12 ? 24 : 12) },
       { label: 'CAGED shape', value: caged ? cagedLabel(caged) : 'Off', caption: 'CAGED', content: caged ?? 'Off', onClick: () => setCaged(nextCaged(caged)) }
     );
+  } else {
+    marginButtons.push({
+      label: 'Keys', value: fadeInactiveKeys ? 'Focus' : 'All', caption: 'Keys',
+      content: fadeInactiveKeys ? 'Focus' : 'All', onClick: () => setFadeInactiveKeys(!fadeInactiveKeys),
+    });
   }
 
   const degreeDisabled = !canShowTriads || viewMode === 'scale' || isProgressionActive;
